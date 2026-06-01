@@ -1,4 +1,4 @@
-import type { Hook, Graph, Card, CharacterSheet } from './types'
+import type { Hook, Graph, Card, CharacterSheet, Characters, Cards } from './types'
 
 export function withBOM(content: string): string {
   return '﻿' + content
@@ -229,6 +229,151 @@ export function generateRulebookFile(hook: Hook, cards: Card[]): string {
   return lines.join('\n')
 }
 
+// ─── 산문 번들 (브라우저 Gemini 붙여넣기용) ───────────────────
+// 구조적 메타데이터(atom id, card link, weight, role, basis 등) 제외.
+// 사람이 읽는 서사 자체만 한 덩어리로 합친다.
+
+const GENRE_KO: Record<Hook['genre'], string> = {
+  modern: '현대',
+  fantasy: '판타지/비현대',
+}
+const MOOD_KO: Record<Hook['mood'], string> = {
+  comic: '코믹',
+  serious: '진중',
+  dark: '어두운',
+}
+const PRIORITY_KO: Record<Hook['priority'], string> = {
+  deduction: '추리',
+  roleplay: '롤플레이',
+  balanced: '균형',
+}
+const TIER_KO: Record<Card['tier'], string> = {
+  1: '시작 공개',
+  2: '탐색',
+  3: '교환 전용',
+}
+
+export function generateProseBundle(
+  hook: Hook,
+  graph: Graph,
+  cards: Cards,
+  characters: Characters,
+): string {
+  const out: string[] = []
+
+  out.push('# Hook')
+  out.push('')
+  out.push(`- 시대·장소: ${hook.setting}`)
+  out.push(`- 장르: ${GENRE_KO[hook.genre]}`)
+  out.push(`- 톤: ${MOOD_KO[hook.mood]}`)
+  out.push(`- 플레이어: ${hook.playerCount}명`)
+  out.push(`- 우선순위: ${PRIORITY_KO[hook.priority]}`)
+  out.push('')
+  out.push(hook.prose)
+
+  out.push('')
+  out.push('# 사건 개요')
+  out.push('')
+  out.push('## 시놉시스 (게임 시작 낭독문)')
+  out.push(graph.synopsis)
+  out.push('')
+  if (graph.trickSketch) {
+    out.push('## 핵심 트릭 (작가 메모)')
+    out.push(graph.trickSketch)
+    out.push('')
+  }
+  if (graph.keyRelations) {
+    out.push('## 관계 압력 (작가 메모)')
+    out.push(graph.keyRelations)
+    out.push('')
+  }
+  out.push('## 자체 조사 배경')
+  out.push(graph.containment)
+  out.push('')
+  out.push('## 피해자')
+  out.push(`${graph.victim.name} (${graph.victim.job})`)
+  out.push(graph.victim.description)
+  out.push('')
+  out.push(`## 용의자 (= 플레이어 캐릭터, 범인: ${graph.murderer})`)
+  for (const name of graph.playerNames) {
+    out.push(`- ${name}${name === graph.murderer ? ' (범인)' : ''}`)
+  }
+  if (graph.npcs.length) {
+    out.push('')
+    out.push('## NPC')
+    for (const n of graph.npcs) {
+      out.push(`- ${n.name} (${n.role}): ${n.description}`)
+      if (n.knowledge) out.push(`  · 알고 있는 것: ${n.knowledge}`)
+    }
+  }
+  out.push('')
+  out.push('## 진상 (Truth)')
+  for (const a of graph.atoms.filter(a => a.kind === 'truth')) {
+    out.push(`- ${a.slotLabel}: ${a.fact ?? '(미확정)'}`)
+  }
+  out.push('')
+  out.push('## 캐릭터별 비밀 (Secret)')
+  for (const name of graph.playerNames) {
+    const mine = graph.atoms.filter(a => a.kind === 'secret' && a.owner === name)
+    if (!mine.length) continue
+    out.push(`- ${name}${name === graph.murderer ? ' (범인)' : ''}`)
+    for (const a of mine) {
+      out.push(`  · ${a.slotLabel}: ${a.fact ?? '(미확정)'}`)
+    }
+  }
+
+  out.push('')
+  out.push('# 등장인물')
+  for (const s of characters.sheets) {
+    out.push('')
+    out.push(`## ${s.name} — ${s.job}${s.isMurderer ? ' (범인)' : ''}`)
+    out.push('')
+    out.push('**배경**')
+    out.push(s.background)
+    out.push('')
+    out.push('**사건 당일 행적**')
+    out.push(s.dayOf)
+    out.push('')
+    out.push('**관계**')
+    out.push(s.relationships)
+    out.push('')
+    out.push('**공식 알리바이**')
+    out.push(s.alibi)
+    if (s.secrets.length) {
+      out.push('')
+      out.push('**비밀**')
+      for (const sec of s.secrets) out.push(`- ${sec.content}`)
+    }
+    if (s.goals.length) {
+      out.push('')
+      out.push('**목표**')
+      for (const g of s.goals) out.push(`- ${g.content}`)
+    }
+    out.push('')
+    out.push('**자기소개 (공개 가능)**')
+    out.push(s.introduction)
+  }
+
+  out.push('')
+  out.push('# 단서 카드')
+  for (const c of cards.cards) {
+    out.push('')
+    out.push(`## ${c.number}. ${c.title}`)
+    const meta: string[] = [`장소: ${c.location}`, TIER_KO[c.tier], c.isPublic ? '전체공개' : '비공개']
+    if (c.tags.length) meta.push(`태그: ${c.tags.join(', ')}`)
+    if (c.relevantChar) meta.push(`관련 인물: ${c.relevantChar}`)
+    out.push(meta.join(' · '))
+    out.push('')
+    out.push(c.surface)
+    if (c.notesForGM) {
+      out.push('')
+      out.push(`_GM 비고: ${c.notesForGM}_`)
+    }
+  }
+
+  return out.join('\n')
+}
+
 // ─── 초기 입력 (Hook) ─────────────────────────────────────────
 
 export function generateHookFile(hook: Hook): string {
@@ -245,16 +390,6 @@ export function generateHookFile(hook: Hook): string {
   lines.push('')
   lines.push('【산문 치료서】')
   lines.push(hook.prose)
-  if (hook.trickSketch) {
-    lines.push('')
-    lines.push('【핵심 트릭 요약】')
-    lines.push(hook.trickSketch)
-  }
-  if (hook.keyRelations) {
-    lines.push('')
-    lines.push('【관계 압력 요약】')
-    lines.push(hook.keyRelations)
-  }
   lines.push('')
   lines.push(LINE)
   return lines.join('\n')

@@ -30,6 +30,8 @@ export function CardsReview({
   busy = false,
 }: CardsReviewProps) {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(draft.cards[0]?.id ?? null)
+  const [mergeSelection, setMergeSelection] = useState<Set<string>>(new Set())
+  const [showMatrix, setShowMatrix] = useState(false)
 
   const metrics = useMemo(
     () => computeMetrics({ atoms, cards: draft.cards, playerNames, murderer }),
@@ -114,6 +116,55 @@ export function CardsReview({
     [draft.cards, selectedCardId],
   )
 
+  // atom × card 커버리지 매트릭스 데이터
+  const coverageByAtom = useMemo(() => {
+    const m = new Map<string, { card: Card; role: CardLink['role'] }[]>()
+    for (const a of atoms) m.set(a.id, [])
+    for (const c of draft.cards) {
+      for (const l of c.links) {
+        const list = m.get(l.atomId)
+        if (list) list.push({ card: c, role: l.role })
+      }
+    }
+    return m
+  }, [atoms, draft.cards])
+
+  const toggleMergeSelect = useCallback((cardId: string) => {
+    setMergeSelection(prev => {
+      const next = new Set(prev)
+      if (next.has(cardId)) next.delete(cardId); else next.add(cardId)
+      return next
+    })
+  }, [])
+
+  // manual merge: 선택한 2장 중 첫 번째 (anchor) 의 link 들에 두 번째 카드의 *주 atom* 을 unlockedBy 로 부여.
+  // 결과: anchor 카드는 두 번째 카드가 공개된 후 다르게 읽히는 second-read 카드가 됨.
+  const performMerge = useCallback((mode: 'unlock-first' | 'unlock-second') => {
+    if (mergeSelection.size !== 2) return
+    const [a, b] = Array.from(mergeSelection)
+      .map(id => draft.cards.find(c => c.id === id))
+      .filter((c): c is Card => Boolean(c))
+    if (!a || !b) return
+    const [anchor, key] = mode === 'unlock-first' ? [a, b] : [b, a]
+    // key 카드의 첫 번째 atomId 를 anchor 의 모든 link 에 unlockedBy 로 부여
+    const keyAtomId = key.links[0]?.atomId
+    if (!keyAtomId) return
+    const next = draft.cards.map(c => {
+      if (c.id !== anchor.id) return c
+      return {
+        ...c,
+        links: c.links.map(l => ({ ...l, unlockedBy: keyAtomId })),
+        notesForGM: (c.notesForGM ? c.notesForGM + '\n' : '') +
+          `[merge] 카드 #${key.number} (${key.title}) 의 atom 공개 후 second-read 활성화.`,
+      }
+    })
+    onChange({ cards: next })
+    setMergeSelection(new Set())
+    setSelectedCardId(anchor.id)
+  }, [mergeSelection, draft.cards, onChange])
+
+  const clearMergeSelection = useCallback(() => setMergeSelection(new Set()), [])
+
   function sevColor(sev: 'hard' | 'warning' | 'blocking' | 'suggestion'): string {
     switch (sev) {
       case 'hard':
@@ -142,33 +193,72 @@ export function CardsReview({
         </section>
 
         <section className="bg-neutral-900/60 rounded p-3 border border-amber-900/30">
-          <div className="flex justify-between items-center mb-2">
+          <div className="flex justify-between items-center mb-2 flex-wrap gap-1">
             <h4 className="text-amber-300 font-serif text-sm">카드 목록 ({sortedCards.length})</h4>
-            <button onClick={addCard} className="text-xs px-2 py-1 bg-amber-900/40 rounded text-amber-200 hover:bg-amber-900/60">+ 카드</button>
+            <div className="flex gap-1">
+              <button onClick={() => setShowMatrix(s => !s)}
+                className="text-xs px-2 py-1 bg-blue-900/40 rounded text-blue-200 hover:bg-blue-900/60">
+                {showMatrix ? '매트릭스 닫기' : '커버리지'}
+              </button>
+              <button onClick={addCard} className="text-xs px-2 py-1 bg-amber-900/40 rounded text-amber-200 hover:bg-amber-900/60">+ 카드</button>
+            </div>
           </div>
-          <div className="space-y-1 max-h-[70vh] overflow-y-auto pr-1">
+
+          {mergeSelection.size > 0 && (
+            <div className="mb-2 p-2 rounded bg-amber-950/40 border border-amber-700/40 text-xs space-y-1">
+              <div className="text-amber-200">병합 선택: {mergeSelection.size} / 2</div>
+              {mergeSelection.size === 2 && (
+                <div className="flex gap-1 flex-wrap">
+                  <button onClick={() => performMerge('unlock-first')}
+                    className="px-2 py-1 bg-amber-800/60 rounded text-amber-100 hover:bg-amber-800">
+                    1번 → 2번 공개 후 second-read
+                  </button>
+                  <button onClick={() => performMerge('unlock-second')}
+                    className="px-2 py-1 bg-amber-800/60 rounded text-amber-100 hover:bg-amber-800">
+                    2번 → 1번 공개 후 second-read
+                  </button>
+                </div>
+              )}
+              <button onClick={clearMergeSelection}
+                className="text-[10px] text-neutral-400 hover:text-neutral-200 underline">
+                해제
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-1 max-h-[60vh] overflow-y-auto pr-1">
             {sortedCards.map(card => {
               const vio = violationByCardId.get(card.id)
               const selected = selectedCardId === card.id
+              const inMerge = mergeSelection.has(card.id)
               return (
-                <button key={card.id} onClick={() => setSelectedCardId(card.id)}
+                <div key={card.id}
                   className={[
-                    'w-full text-left p-2 rounded text-xs transition border-l-4',
+                    'w-full text-left p-2 rounded text-xs transition border-l-4 flex gap-2 items-start',
                     selected ? 'bg-amber-900/30 border-amber-400' : 'bg-neutral-950/60 hover:bg-neutral-800/40',
                     !selected && vio === 'hard' ? 'border-red-500' : '',
                     !selected && vio === 'warning' ? 'border-yellow-500' : '',
                     !selected && !vio ? 'border-transparent' : '',
                   ].join(' ')}>
-                  <div className="flex justify-between items-start gap-1">
-                    <span className="text-amber-200 font-bold">#{card.number}</span>
-                    <span className="flex gap-1">
-                      <span className="px-1 rounded bg-blue-900/50 text-blue-200 text-[10px]">T{card.tier}</span>
-                      {card.isPublic && <span className="px-1 rounded bg-green-900/50 text-green-200 text-[10px]">공개</span>}
-                    </span>
-                  </div>
-                  <div className="text-amber-100 truncate">{card.title || '(제목 없음)'}</div>
-                  <div className="text-neutral-400 truncate">{card.location || '(장소 미정)'}</div>
-                </button>
+                  <input type="checkbox" checked={inMerge}
+                    onChange={() => toggleMergeSelect(card.id)}
+                    onClick={ev => ev.stopPropagation()}
+                    title="병합 선택 (2장)"
+                    disabled={!inMerge && mergeSelection.size >= 2}
+                    className="mt-1 accent-amber-500" />
+                  <button onClick={() => setSelectedCardId(card.id)} className="flex-1 text-left">
+                    <div className="flex justify-between items-start gap-1">
+                      <span className="text-amber-200 font-bold">#{card.number}</span>
+                      <span className="flex gap-1">
+                        <span className="px-1 rounded bg-blue-900/50 text-blue-200 text-[10px]">T{card.tier}</span>
+                        {card.isPublic && <span className="px-1 rounded bg-green-900/50 text-green-200 text-[10px]">공개</span>}
+                        {card.links.some(l => l.unlockedBy) && <span className="px-1 rounded bg-purple-900/50 text-purple-200 text-[10px]">2nd</span>}
+                      </span>
+                    </div>
+                    <div className="text-amber-100 truncate">{card.title || '(제목 없음)'}</div>
+                    <div className="text-neutral-400 truncate">{card.location || '(장소 미정)'}</div>
+                  </button>
+                </div>
               )
             })}
             {sortedCards.length === 0 && <div className="text-xs text-neutral-500 p-2">카드 없음</div>}
@@ -176,9 +266,68 @@ export function CardsReview({
         </section>
       </aside>
 
-      {/* 중앙: 선택 카드 편집 */}
+      {/* 중앙: 매트릭스 또는 선택 카드 편집 */}
       <main className="lg:col-span-2 space-y-3">
-        {selectedCard === null ? (
+        {showMatrix ? (
+          <section className="bg-neutral-900/60 rounded p-4 border border-amber-900/30">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-amber-300 font-serif">Atom × Card 커버리지 매트릭스</h3>
+              <button onClick={() => setShowMatrix(false)} className="text-xs text-neutral-400 hover:text-neutral-200">닫기</button>
+            </div>
+            <div className="text-[10px] text-neutral-400 mb-2">
+              D=direct · C=corroborating · M=misdirection · ⨯=link 없음. atom 의 layer 별 권장 link 수: entry 3+ / mid 2~3 / core 2.
+            </div>
+            <div className="overflow-auto max-h-[70vh]">
+              <table className="text-[10px] border-collapse">
+                <thead className="sticky top-0 bg-neutral-900">
+                  <tr>
+                    <th className="text-left p-1 sticky left-0 bg-neutral-900 z-10">Atom</th>
+                    <th className="text-center p-1">Total</th>
+                    {sortedCards.map(c => (
+                      <th key={c.id} className="p-1 text-center" title={c.title}>
+                        <div className="-rotate-45 origin-bottom-left translate-y-3 whitespace-nowrap text-amber-200 w-4">#{c.number}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {atoms.map(a => {
+                    const list = coverageByAtom.get(a.id) ?? []
+                    const target = a.layer === '표층' ? 3 : 2
+                    const totalColor =
+                      list.length < target ? 'text-red-300' :
+                      list.length > target + 2 ? 'text-yellow-300' :
+                      'text-emerald-300'
+                    return (
+                      <tr key={a.id} className="border-t border-neutral-800">
+                        <td className="p-1 sticky left-0 bg-neutral-900 max-w-[12rem] truncate" title={a.slotLabel}>
+                          <span className="opacity-60">[{a.layer}]</span> {a.kind === 'secret' ? '🔒' : '✓'} {a.slotLabel}
+                        </td>
+                        <td className={`p-1 text-center font-bold ${totalColor}`}>{list.length}</td>
+                        {sortedCards.map(c => {
+                          const link = c.links.find(l => l.atomId === a.id)
+                          const sym = !link ? '' :
+                            link.role === 'direct' ? 'D' :
+                            link.role === 'corroborating' ? 'C' : 'M'
+                          const cellColor =
+                            !link ? 'text-neutral-700' :
+                            link.role === 'direct' ? 'text-emerald-300 bg-emerald-950/30' :
+                            link.role === 'corroborating' ? 'text-blue-300 bg-blue-950/30' :
+                            'text-yellow-300 bg-yellow-950/30'
+                          return (
+                            <td key={c.id} className={`p-1 text-center ${cellColor}`} title={link?.basis}>
+                              {sym}{link?.unlockedBy ? '*' : ''}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : selectedCard === null ? (
           <section className="bg-neutral-900/60 rounded p-6 border border-amber-900/30 text-center text-neutral-400 text-sm">
             편집할 카드를 선택하거나 새로 추가하세요.
           </section>

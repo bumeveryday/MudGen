@@ -22,8 +22,6 @@ function summarizeHook(hook: Hook): string {
     `시대·장소: ${hook.setting}`,
     `장르/톤: ${hook.genre}/${hook.mood}`,
     `플레이어 수: ${hook.playerCount}`,
-    hook.trickSketch ? `트릭 요약: ${hook.trickSketch}` : '',
-    hook.keyRelations ? `관계 압력: ${hook.keyRelations}` : '',
     `산문 치료서:\n${hook.prose}`,
   ].filter(Boolean).join('\n')
 }
@@ -40,8 +38,10 @@ function summarizeGraph(graph: Graph): string {
     `NPC:\n${npcLines || '  (없음)'}`,
     `시놉시스: ${graph.synopsis}`,
     `차단 사유: ${graph.containment}`,
+    graph.trickSketch ? `\n트릭 요약(작가 메모): ${graph.trickSketch}` : '',
+    graph.keyRelations ? `관계 압력(작가 메모): ${graph.keyRelations}` : '',
     `\nAtoms:\n${atomLines}`,
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
 
 function summarizeCards(cards: Card[]): string {

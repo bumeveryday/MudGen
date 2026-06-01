@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import type { Graph, Atom, NpcCharacter } from '@/lib/types'
 
 export type GraphDraft = Omit<Graph, 'id' | 'hash' | 'createdAt' | 'hookHash'>
@@ -13,6 +14,17 @@ export function GraphReview({
   onRegenerate: () => void
   busy?: boolean
 }) {
+  const [jsonCopied, setJsonCopied] = useState(false)
+
+  async function copyJson() {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(draft, null, 2))
+      setJsonCopied(true)
+      setTimeout(() => setJsonCopied(false), 1500)
+    } catch {
+      setJsonCopied(false)
+    }
+  }
   function updateAtom(i: number, patch: Partial<Atom>) {
     const atoms = draft.atoms.map((a, idx) => idx === i ? { ...a, ...patch } : a)
     onChange({ ...draft, atoms })
@@ -28,6 +40,7 @@ export function GraphReview({
       slotLabel: '새 atom',
       fact: '',
       origin: 'author',
+      layer: '중층',
     }
     onChange({ ...draft, atoms: [...draft.atoms, newAtom] })
   }
@@ -51,6 +64,12 @@ export function GraphReview({
     owner: p,
     secrets: draft.atoms.filter(a => a.kind === 'secret' && a.owner === p),
   }))
+  const layerCounts = draft.atoms.reduce(
+    (acc, a) => { acc[a.layer] = (acc[a.layer] ?? 0) + 1; return acc },
+    {} as Record<Atom['layer'], number>,
+  )
+  const totalAtoms = draft.atoms.length
+  const pct = (n: number) => totalAtoms === 0 ? 0 : Math.round((n / totalAtoms) * 100)
 
   return (
     <div className="space-y-6">
@@ -90,6 +109,23 @@ export function GraphReview({
         </div>
       </section>
 
+      {/* 작가 통합 메모 — 재생성 가드 */}
+      <section className="bg-neutral-900/60 rounded p-4 border border-amber-900/30 space-y-3">
+        <h3 className="text-amber-300 font-serif">작가 통합 메모 <span className="text-xs text-neutral-500 ml-2">(재생성 가드 — atom 으로 분해되기 전 통합 의도)</span></h3>
+        <div>
+          <label className="text-xs text-amber-200">핵심 트릭 요약</label>
+          <textarea value={draft.trickSketch ?? ''} onChange={e => onChange({ ...draft, trickSketch: e.target.value || undefined })}
+            className="w-full min-h-[100px] p-2 mt-1 rounded bg-neutral-950 border border-amber-900/40 text-neutral-100 text-sm leading-relaxed"
+            placeholder="살인 트릭 — 메커니즘·트리거·검증 흔적. 자유 서술 (메모는 hash 에서 제외되어 cards stale 트리거 안 함)." />
+        </div>
+        <div>
+          <label className="text-xs text-amber-200">관계 압력 요약</label>
+          <textarea value={draft.keyRelations ?? ''} onChange={e => onChange({ ...draft, keyRelations: e.target.value || undefined })}
+            className="w-full min-h-[80px] p-2 mt-1 rounded bg-neutral-950 border border-amber-900/40 text-neutral-100 text-sm leading-relaxed"
+            placeholder="누가 누구에게 무엇을 숨기는가. 인물 간 압력선·부채·약점 등 자유롭게." />
+        </div>
+      </section>
+
       {/* 용의자 */}
       <section className="bg-neutral-900/60 rounded p-4 border border-amber-900/30 space-y-2">
         <h3 className="text-amber-300 font-serif">용의자 (플레이어 캐릭터 {draft.playerNames.length}명)</h3>
@@ -104,6 +140,21 @@ export function GraphReview({
         <div className="flex justify-between items-center">
           <h3 className="text-amber-300 font-serif">진상 Atom (truth) — {truths.length}개</h3>
           <button onClick={addAtom} className="text-xs px-2 py-1 bg-amber-900/40 rounded">+ truth atom</button>
+        </div>
+        <div className="flex gap-3 text-xs text-neutral-400 flex-wrap">
+          <span>layer 분포 (전체 {totalAtoms}):</span>
+          <span className={pct(layerCounts['표층'] ?? 0) >= 30 && pct(layerCounts['표층'] ?? 0) <= 40 ? 'text-emerald-300' : 'text-amber-300'}>
+            표층 {layerCounts['표층'] ?? 0} ({pct(layerCounts['표층'] ?? 0)}%, 권장 30~40)
+          </span>
+          <span className={pct(layerCounts['중층'] ?? 0) >= 40 && pct(layerCounts['중층'] ?? 0) <= 50 ? 'text-emerald-300' : 'text-amber-300'}>
+            중층 {layerCounts['중층'] ?? 0} ({pct(layerCounts['중층'] ?? 0)}%, 권장 40~50)
+          </span>
+          <span className={(layerCounts['비밀'] ?? 0) >= 1 && (layerCounts['비밀'] ?? 0) <= 3 ? 'text-emerald-300' : 'text-amber-300'}>
+            비밀 {layerCounts['비밀'] ?? 0} (권장 1~3)
+          </span>
+          <span className={(layerCounts['트릭'] ?? 0) >= 1 && (layerCounts['트릭'] ?? 0) <= 3 ? 'text-emerald-300' : 'text-amber-300'}>
+            트릭 {layerCounts['트릭'] ?? 0} (권장 1~3)
+          </span>
         </div>
         {truths.map(a => {
           const idx = draft.atoms.indexOf(a)
@@ -144,6 +195,7 @@ export function GraphReview({
               id: `atom_${Date.now().toString(36)}`,
               kind: 'secret', status: 'fact', owner,
               slotLabel: `${owner}의 새 비밀`, fact: '', origin: 'author',
+              layer: '중층',
             }],
           })
         }} className="text-xs px-2 py-1 bg-amber-900/40 rounded">+ secret atom</button>
@@ -168,7 +220,11 @@ export function GraphReview({
         ))}
       </section>
 
-      <div className="flex gap-2 sticky bottom-0 bg-neutral-950/90 py-3">
+      <div className="flex gap-2 sticky bottom-0 bg-neutral-950/90 py-3 flex-wrap">
+        <button onClick={copyJson}
+          className="px-4 py-2 rounded bg-neutral-800 hover:bg-neutral-700 text-emerald-300 text-sm">
+          {jsonCopied ? '✓ JSON 복사됨' : 'JSON 전체 복사'}
+        </button>
         <button onClick={onRegenerate} disabled={busy}
           className="px-4 py-2 rounded bg-neutral-800 hover:bg-neutral-700 text-amber-200 text-sm">
           초안 재생성
@@ -195,7 +251,15 @@ function AtomRow({
       <input value={atom.slotLabel} onChange={e => onPatch({ slotLabel: e.target.value })}
         className="col-span-3 p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs" placeholder="slotLabel" />
       <textarea value={atom.fact ?? ''} onChange={e => onPatch({ fact: e.target.value })}
-        className="col-span-7 p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs min-h-[28px]" placeholder="fact (사실 골자)" />
+        className={`${atom.kind === 'secret' ? 'col-span-5' : 'col-span-6'} p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs min-h-[28px]`} placeholder="fact (사실 골자)" />
+      <select value={atom.layer} onChange={e => onPatch({ layer: e.target.value as Atom['layer'] })}
+        className="col-span-2 p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs"
+        title="표층: 진입점 (3+단서) / 중층: 교차검증 (2~3) / 비밀: 동기 진상 / 트릭: 방법·기회 (직설1+간접1)">
+        <option value="표층">표층</option>
+        <option value="중층">중층</option>
+        <option value="비밀">비밀</option>
+        <option value="트릭">트릭</option>
+      </select>
       {atom.kind === 'secret' && (
         <select value={atom.owner ?? ''} onChange={e => onPatch({ owner: e.target.value })}
           className="col-span-1 p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs">

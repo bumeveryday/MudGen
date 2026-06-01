@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { Hook, Graph, Cards, Characters } from '@/lib/types'
 import type { StaleFlags } from '@/lib/projectStore'
+import { generateProseBundle } from '@/lib/fileGenerator'
 
 export interface DownloadPanelProps {
   hook: Hook
@@ -18,6 +19,18 @@ export function DownloadPanel({
 }: DownloadPanelProps) {
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopyProse() {
+    try {
+      const text = generateProseBundle(hook, graph, cards, characters)
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (e) {
+      setError(`복사 실패: ${(e as Error).message}`)
+    }
+  }
 
   async function handleDownload() {
     setDownloading(true)
@@ -124,6 +137,20 @@ export function DownloadPanel({
             ))}
           </ul>
         </div>
+      </section>
+
+      <section className="bg-neutral-900/60 border border-amber-900/30 rounded p-4 space-y-3">
+        <h2 className="text-xl text-amber-300 font-serif">산문으로 복사</h2>
+        <p className="text-xs text-neutral-400">
+          Hook·사건 개요·등장인물·단서 카드를 한 덩어리 평문으로 합쳐 클립보드에 담는다.
+          브라우저 Gemini 등에 붙여넣어 대화로 다듬고, 수정본을 다시 앱에 투입할 때 사용.
+        </p>
+        <button
+          onClick={handleCopyProse}
+          className="w-full py-2 text-sm bg-neutral-800 hover:bg-neutral-700 text-amber-200 rounded font-serif border border-amber-900/40"
+        >
+          {copied ? '✓ 복사됨' : '전체 산문 복사'}
+        </button>
       </section>
 
       <section className="bg-neutral-900/60 border border-amber-900/30 rounded p-4 space-y-3">

@@ -5,7 +5,7 @@
  */
 
 export const OPENROUTER_BASE = 'https://openrouter.ai/api/v1'
-export const GENERATION_MODEL = 'anthropic/claude-3-5-sonnet-20241022'
+export const GENERATION_MODEL = 'google/gemini-2.5-flash'
 
 export interface StreamArgs {
   prompt: string
@@ -42,7 +42,36 @@ export async function openrouterStream({
     throw new Error(`OpenRouter ${res.status}: ${errText.slice(0, 200)}`)
   }
 
-  return new Response(res.body, {
+  // 프롬프트를 SSE 첫 이벤트로 prepend. 이후 OpenRouter body 그대로 파이프.
+  // 포맷: data: {"kind":"prompt","text":"..."}\n\n (빈 줄로 이벤트 구분)
+  const upstream = res.body!
+  const encoder = new TextEncoder()
+  const promptEvent = `data: ${JSON.stringify({ kind: 'prompt', text: prompt })}\n\n`
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode(promptEvent))
+      const reader = upstream.getReader()
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          controller.enqueue(value)
+        }
+      } catch (e) {
+        controller.error(e)
+        return
+      } finally {
+        reader.releaseLock()
+      }
+      controller.close()
+    },
+    cancel(reason) {
+      upstream.cancel(reason).catch(() => {})
+    },
+  })
+
+  return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',

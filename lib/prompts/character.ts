@@ -28,6 +28,20 @@ export function buildCharacterPrompt(
     c.links.some(l => ownSecrets.some(s => s.id === l.atomId)),
   )
 
+  // 비범인: 자기가 partialWitness 인 pastEvent 만, 자기 'knows' 부분만 노출.
+  // 다른 witness 의 knows 는 **차단** (asymmetry 보존).
+  const myWitnessedFragments = !isMurderer
+    ? (graph.pastEvents ?? []).flatMap(e => {
+        const w = e.partialWitnesses.find(pw => pw.name === target)
+        return w ? [{ when: e.when, where: e.where, knows: w.knows }] : []
+      })
+    : []
+
+  // 범인: 전체 murdererArc + 전체 pastEvents 요약 (본인이 그 사건들의 *주체*).
+  // traces 는 카드 단계 재료라 캐릭터 단계엔 노출 X.
+  const murdererArc = isMurderer ? (graph.murdererArc ?? []) : []
+  const murdererPastEvents = isMurderer ? (graph.pastEvents ?? []) : []
+
   return `너는 한국어 머더 미스터리 시나리오 작가다. **"${target}"** 이라는 용의자 한 명의 **캐릭터 시트 Narrative** 를 1인칭으로 작성하라.
 
 ## 역할
@@ -53,6 +67,27 @@ ${hook.prose}
 ${ownSecrets.length
   ? ownSecrets.map(a => `- (atomId: ${a.id}) ${a.slotLabel}: ${a.fact ?? ''}`).join('\n')
   : '- (비밀 없음)'}
+${isMurderer && murdererArc.length ? `
+
+### 범인인 당신의 동기 아크 (본인 내면의 시간순 변형)
+
+${murdererArc.map(s => `- [stage ${s.stage} · ${s.kind}] ${s.description}`).join('\n')}
+
+> 이 아크는 **당신 안의 풍경**. 외부 도덕 평가 없이, 본인 시점에서 어떻게 말이 됐는지로 풀 것. background 의 뼈대로 사용.` : ''}
+${isMurderer && murdererPastEvents.length ? `
+
+### 본인이 주체였던 과거 사건들
+
+${murdererPastEvents.map(e => `- [${e.when} · ${e.where}] ${e.summary}`).join('\n')}
+
+> 이 사건들은 모두 당신의 시간. background 에 1인칭 회상으로 녹여쓸 것. 다만 **다른 용의자가 어디까지 봤는지** 는 당신도 다 모를 수 있다.` : ''}
+${!isMurderer && myWitnessedFragments.length ? `
+
+### 당신이 부분 목격한 과거 사건 (단편 — 당신이 본/들은/짐작한 그대로)
+
+${myWitnessedFragments.map(f => `- [${f.when} · ${f.where}] ${f.knows}`).join('\n')}
+
+> 위 단편은 **당신 시점의 기억** 이다. 다른 인물이 같은 사건에서 본 단면은 다를 수 있으나 **당신은 모름**. background 에 자연스럽게 회상·인상으로 녹이되, 사건의 *전모* 를 아는 척 쓰지 말 것.` : ''}
 
 ### 공개 진상(truth atom) — 당신이 아는 범위까지만 시트에 자연스럽게 반영
 
@@ -81,7 +116,7 @@ ${relevantCards.length
 
 **"${target}" 1인칭 시점의 CharacterSheet JSON 을 반환.** 필드별 지침:
 
-- \`background\`: 8~12문장. 당신의 과거·현재 처지·왜 이 모임에 왔는지·피해자와의 관계. 감정·심리·말투까지 녹여쓸 것.
+- \`background\`: 8~12문장. 당신의 과거·현재 처지·왜 이 모임에 왔는지·피해자와의 관계. 감정·심리·말투까지 녹여쓸 것. ${isMurderer ? '**위 동기 아크와 과거 사건들이 background 의 뼈대.** 누적된 압력이 임계로 가는 시간을 1인칭 회상으로 풀어, 외부엔 끔찍하지만 본인 안에선 그것밖에 길이 없었던 풍경으로 만들 것.' : '**위 부분 목격 단편이 있다면** background 안에 회상·인상의 형태로 자연스럽게 녹여쓸 것 — 사건의 전모는 모른 채, 단지 그 한 장면을 기억하는 사람의 말투로.'}
 - \`dayOf\`: 사건 당일 당신의 실제 행적. **당신이 실제로 한 일 전부 — 알리바이가 진실인지 거짓인지 여기선 사실대로.** GM 이 읽고 플레이 시 일관성 유지할 근거.
 - \`relationships\`: 다른 용의자 각각과의 관계 (${otherPlayers.join(', ')}). 한 줄씩.
 - \`alibi\`: 다른 용의자·수사 앞에서 **공식적으로 주장할 알리바이**. ${isMurderer ? '거짓이어도 좋음. dayOf 와 어긋남에 주의.' : '대체로 진실이되 약간의 회색 영역 허용.'}

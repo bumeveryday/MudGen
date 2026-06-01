@@ -7,10 +7,13 @@ import {
   pushGraph,
   pushCards,
   pushCharacters,
+  saveSnapshot,
   setActive,
+  updateVersionNote,
   computeStale,
   getActive,
   type Layer,
+  type SaveSnapshotInput,
 } from '@/lib/projectStore'
 
 const PROJECTS_DIR_V2 = path.join(process.cwd(), 'data', 'projects-v2')
@@ -36,7 +39,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       | 'push_graph'
       | 'push_cards'
       | 'push_characters'
+      | 'save_snapshot'
       | 'set_active'
+      | 'update_version_note'
       | 'update_title'
     [k: string]: unknown
   }
@@ -66,10 +71,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (!p) return Response.json({ error: '프로젝트 또는 activeCards 없음' }, { status: 404 })
         return Response.json({ ok: true, project: p })
       }
+      case 'save_snapshot': {
+        const input = body.snapshot as SaveSnapshotInput
+        const result = saveSnapshot(id, input ?? {})
+        if (!result) return Response.json({ error: '프로젝트 없음' }, { status: 404 })
+        return Response.json({ ok: true, project: result.project, pushed: result.pushed })
+      }
       case 'set_active': {
         const layer = body.layer as Layer
         const versionId = body.versionId as string
         const p = setActive(id, layer, versionId)
+        if (!p) return Response.json({ error: '프로젝트 또는 버전 없음' }, { status: 404 })
+        return Response.json({ ok: true, project: p })
+      }
+      case 'update_version_note': {
+        const layer = body.layer as Layer
+        const versionId = body.versionId as string
+        const note = String(body.note ?? '')
+        const p = updateVersionNote(id, layer, versionId, note)
         if (!p) return Response.json({ error: '프로젝트 또는 버전 없음' }, { status: 404 })
         return Response.json({ ok: true, project: p })
       }

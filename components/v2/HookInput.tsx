@@ -18,8 +18,6 @@ export function HookInput({
   const [mood, setMood] = useState<Mood>(initial?.mood ?? 'serious')
   const [playerCount, setPlayerCount] = useState<PlayerCount>(initial?.playerCount ?? 5)
   const [priority, setPriority] = useState<Priority>(initial?.priority ?? 'balanced')
-  const [trickSketch, setTrickSketch] = useState(initial?.trickSketch ?? '')
-  const [keyRelations, setKeyRelations] = useState(initial?.keyRelations ?? '')
 
   const valid = prose.trim().length > 20 && setting.trim().length > 0
 
@@ -29,8 +27,6 @@ export function HookInput({
       prose: prose.trim(),
       setting: setting.trim(),
       genre, mood, playerCount, priority,
-      trickSketch: trickSketch.trim() || undefined,
-      keyRelations: keyRelations.trim() || undefined,
     })
   }
 
@@ -90,18 +86,6 @@ export function HookInput({
           </select>
         </div>
       </div>
-
-      <details className="bg-neutral-900/60 rounded p-3 border border-amber-900/30">
-        <summary className="cursor-pointer text-sm text-amber-300">선택 입력 (트릭 / 관계 요약)</summary>
-        <div className="space-y-3 mt-3">
-          <textarea value={trickSketch} onChange={e => setTrickSketch(e.target.value)}
-            className="w-full min-h-[60px] p-2 rounded bg-neutral-900 border border-amber-900/40 text-neutral-100 text-sm"
-            placeholder="핵심 트릭 요약 — 이게 있으면 작가가 고정." />
-          <textarea value={keyRelations} onChange={e => setKeyRelations(e.target.value)}
-            className="w-full min-h-[60px] p-2 rounded bg-neutral-900 border border-amber-900/40 text-neutral-100 text-sm"
-            placeholder="관계 압력 요약 — 누가 누구에게 무엇을 숨기는가." />
-        </div>
-      </details>
 
       <button
         onClick={submit}

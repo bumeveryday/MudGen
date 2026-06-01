@@ -5,9 +5,11 @@ import type { GenerationStepV2 } from '@/lib/types'
 export interface StepState {
   step: GenerationStepV2
   staleGraph: boolean
+  staleCardsSkeleton: boolean
   staleCards: boolean
   staleCharacters: boolean
   hasGraph: boolean
+  hasCardsSkeleton: boolean
   hasCards: boolean
   hasCharacters: boolean
 }
@@ -15,12 +17,13 @@ export interface StepState {
 const LABELS: Record<GenerationStepV2, string> = {
   hook: '1. Hook',
   graph: '2. Graph',
-  cards: '3. Cards',
-  characters: '4. Characters',
-  download: '5. Download',
+  cardsSkeleton: '3. Skeleton',
+  cards: '4. Cards',
+  characters: '5. Characters',
+  download: '6. Download',
 }
 
-const ORDER: GenerationStepV2[] = ['hook', 'graph', 'cards', 'characters', 'download']
+const ORDER: GenerationStepV2[] = ['hook', 'graph', 'cardsSkeleton', 'cards', 'characters', 'download']
 
 export function StepTabs({
   state, onNavigate,
@@ -30,6 +33,7 @@ export function StepTabs({
 }) {
   function stale(s: GenerationStepV2): boolean {
     if (s === 'graph') return state.staleGraph
+    if (s === 'cardsSkeleton') return state.staleCardsSkeleton
     if (s === 'cards') return state.staleCards
     if (s === 'characters') return state.staleCharacters
     return false
@@ -37,6 +41,7 @@ export function StepTabs({
   function reachable(s: GenerationStepV2): boolean {
     if (s === 'hook') return true
     if (s === 'graph') return true
+    if (s === 'cardsSkeleton') return state.hasGraph
     if (s === 'cards') return state.hasGraph
     if (s === 'characters') return state.hasCards
     if (s === 'download') return state.hasCharacters

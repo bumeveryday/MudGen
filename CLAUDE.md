@@ -7,6 +7,8 @@
 > 이 프로젝트에 대해 새로 작업을 시작할 때 spec.md 보다 먼저 읽을 것.
 > 현재 구현의 허술한 지점(§0), 재설계 원칙(§1~§13), spec.md 와의 차이(§14), 미결 항목(§15) 포함.
 > **미래 비전 & 데이터 전략**: [`FUTURE_VISION.md`](./FUTURE_VISION.md) — 플랫폼화 및 음성 데이터 활용 로드맵.
+> **Notion 통합 계획서**: [`.agent/plans/notion-integration.md`](./.agent/plans/notion-integration.md) — 2026-04-24 작성. 공동 작업자 workspace 공유·시나리오 교환 워크플로.
+> 구현 전 반드시 해당 문서 §8 (개발 착수 전 결정 사항) 을 열고 **사용자와 한 번 더 대화** 후 시작할 것.
 
 ---
 
@@ -91,7 +93,7 @@ Phase 1~5 완료. v1 레거시 전량 제거. v2 단일 체계.
 **AI 호출**: OpenRouter API (native fetch 전용, Anthropic SDK 금지)
 **환경변수**: `OPENROUTER_API_KEY` (서버 전용, `NEXT_PUBLIC_` 금지)
 
-**생성 모델**: `anthropic/claude-3-5-sonnet-20241022` via OpenRouter (skeleton/characters/clues)
+**생성 모델**: `google/gemini-2.5-flash` via OpenRouter (skeleton/characters/clues) — 2026-04-24 claude-3-5-sonnet-20241022 deprecate로 교체
 **비평단 모델**: `gemini-2.5-flash-lite` via Gemini API 직접 호출 (review, 병렬)
 
 ## 에이전트 실행 방법

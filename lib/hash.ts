@@ -18,7 +18,12 @@ function stableStringify(value: unknown): string {
 
 // 주어진 객체의 SHA-256 해시 (16자 short hex).
 // id/hash/createdAt/updatedAt 같은 메타 필드는 해시 계산에서 제외해야 프로베넌스 의미가 유지됨.
-const HASH_EXCLUDE = new Set(['id', 'hash', 'createdAt', 'updatedAt'])
+// trickSketch/keyRelations 도 작가 메모 (재생성 가드용) — atom 변경 없이 메모만 고쳐도
+// 하위 층(cards) 이 stale 되면 안 되므로 제외.
+const HASH_EXCLUDE = new Set([
+  'id', 'hash', 'createdAt', 'updatedAt', 'note',
+  'trickSketch', 'keyRelations',
+])
 
 function stripMeta<T>(obj: T): unknown {
   if (obj === null || typeof obj !== 'object') return obj
