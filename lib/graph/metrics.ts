@@ -1,4 +1,4 @@
-import type { Atom, Card, MetricReport, MetricViolation } from '../types'
+import type { Atom, Card, Inference, MetricReport, MetricViolation } from '../types'
 
 /**
  * spec.md §6 결정론 검증기.
@@ -13,6 +13,7 @@ export interface MetricInput {
   cards: Card[]
   playerNames: string[]
   murderer: string
+  inferences?: Inference[]         // 추론 엣지 (2026-06-04). 없으면 추론 체크 skip (구버전 호환).
 }
 
 // 링크가 "기본 그래프"에 포함되는지 — second-read 링크는 제외.
@@ -255,15 +256,85 @@ function checkUnlockChainLength(cards: Card[]): MetricViolation[] {
   return out
 }
 
+// ─── 추론 엣지 검증 (F∧F→D, 2026-06-04 추가) ──────────────────
+// 그래프 단계(카드 없음)에서 GraphReview 가 직접 호출. computeMetrics 에도 등록(있으면).
+
+// 추론 의존성 사이클 = 순환논증. 노드=atomId, 엣지 conclusion→input ("C 도출에 I 필요").
+// 이 "필요" 그래프에 사이클이 있으면 A→…→A 순환. checkUnlockCycle 의 DFS 패턴 재활용.
+export function checkInferenceCycle(inferences: Inference[]): MetricViolation[] {
+  const edges = new Map<string, Set<string>>() // conclusion → inputs
+  for (const inf of inferences) {
+    if (!edges.has(inf.conclusion)) edges.set(inf.conclusion, new Set())
+    for (const i of inf.inputs) edges.get(inf.conclusion)!.add(i)
+  }
+  const WHITE = 0, GRAY = 1, BLACK = 2
+  const color = new Map<string, number>()
+  const cycles: string[][] = []
+
+  function visit(node: string, stack: string[]): void {
+    if (color.get(node) === GRAY) {
+      const idx = stack.indexOf(node)
+      cycles.push(stack.slice(idx).concat(node))
+      return
+    }
+    if (color.get(node) === BLACK) return
+    color.set(node, GRAY)
+    stack.push(node)
+    const next = edges.get(node)
+    if (next) for (const nxt of next) visit(nxt, stack)
+    stack.pop()
+    color.set(node, BLACK)
+  }
+
+  for (const node of edges.keys()) {
+    if ((color.get(node) ?? WHITE) === WHITE) visit(node, [])
+  }
+
+  if (cycles.length === 0) return []
+  return [{
+    kind: 'inference-cycle',
+    severity: 'hard',
+    detail: `추론 순환(순환논증) ${cycles.length}건: ${cycles.map(c => c.join('→')).join(' | ')}`,
+    targetIds: Array.from(new Set(cycles.flat())),
+  }]
+}
+
+// 추론 well-formedness — dangling 참조 / 빈 inputs / 자기참조. 깨지면 결론 도달 불가.
+// (단서 기반 *완전* 도달성은 카드층 필요 → 후속 증분. 여기선 그래프 자체 정합만.)
+export function checkInferenceWellFormed(atoms: Atom[], inferences: Inference[]): MetricViolation[] {
+  const atomIds = new Set(atoms.map(a => a.id))
+  const out: MetricViolation[] = []
+  for (const inf of inferences) {
+    const problems: string[] = []
+    if (inf.inputs.length === 0) problems.push('input 없음')
+    if (!atomIds.has(inf.conclusion)) problems.push(`결론 atom(${inf.conclusion}) 이 존재하지 않음`)
+    const missing = inf.inputs.filter(i => !atomIds.has(i))
+    if (missing.length) problems.push(`input atom 없음: ${missing.join(', ')}`)
+    if (inf.inputs.includes(inf.conclusion)) problems.push('결론이 자기 자신을 input 으로 가짐')
+    if (problems.length) {
+      out.push({
+        kind: 'inference-unreachable',
+        severity: 'hard',
+        detail: `추론 "${inf.id}" 결함 — ${problems.join(' / ')}`,
+        targetIds: Array.from(new Set([inf.conclusion, ...inf.inputs].filter(Boolean))),
+      })
+    }
+  }
+  return out
+}
+
 // ─── 공개 API ──────────────────────────────────────────────────
 
 export function computeMetrics(input: MetricInput): MetricReport {
   const { atoms, cards, playerNames, murderer } = input
 
+  const inferences = input.inferences ?? []
   const hardViolations: MetricViolation[] = [
     ...checkAtomPathBelow2(atoms, cards),
     ...checkUnlockCycle(cards),
     ...checkOrphanCard(atoms, cards),
+    ...checkInferenceCycle(inferences),
+    ...checkInferenceWellFormed(atoms, inferences),
   ]
 
   const warnings: MetricViolation[] = [

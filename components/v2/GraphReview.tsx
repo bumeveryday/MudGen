@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import type { Graph, Atom, NpcCharacter } from '@/lib/types'
+import type { Graph, Atom, NpcCharacter, Inference } from '@/lib/types'
+import { checkInferenceCycle, checkInferenceWellFormed } from '@/lib/graph/metrics'
 
 export type GraphDraft = Omit<Graph, 'id' | 'hash' | 'createdAt' | 'hookHash'>
 
@@ -57,6 +58,28 @@ export function GraphReview({
   function updatePlayer(i: number, name: string) {
     const playerNames = draft.playerNames.map((n, idx) => idx === i ? name : n)
     onChange({ ...draft, playerNames })
+  }
+
+  // ── 추론 엣지 (F∧F→D) ──
+  const inferences = draft.inferences ?? []
+  const infViolations = [
+    ...checkInferenceCycle(inferences),
+    ...checkInferenceWellFormed(draft.atoms, inferences),
+  ]
+  const atomLabel = (id: string) => draft.atoms.find(a => a.id === id)?.slotLabel ?? id
+  function setInferences(next: Inference[]) { onChange({ ...draft, inferences: next }) }
+  function addInference() {
+    setInferences([...inferences, {
+      id: `inf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      conclusion: draft.atoms[0]?.id ?? '',
+      inputs: [], gate: 'and', basis: '',
+    }])
+  }
+  function updateInference(id: string, patch: Partial<Inference>) {
+    setInferences(inferences.map(inf => inf.id === id ? { ...inf, ...patch } : inf))
+  }
+  function deleteInference(id: string) {
+    setInferences(inferences.filter(inf => inf.id !== id))
   }
 
   const truths = draft.atoms.filter(a => a.kind === 'truth')
@@ -199,6 +222,64 @@ export function GraphReview({
             }],
           })
         }} className="text-xs px-2 py-1 bg-amber-900/40 rounded">+ secret atom</button>
+      </section>
+
+      {/* 추론 엣지 (F∧F→D) */}
+      <section className="bg-neutral-900/60 rounded p-4 border border-amber-900/30 space-y-3">
+        <div className="flex justify-between items-center">
+          <h3 className="text-amber-300 font-serif">추론 엣지 (F∧F→D) — {inferences.length}개
+            <span className="text-xs text-neutral-500 ml-2">입력 atom 들이 결론 atom 을 강제</span>
+          </h3>
+          <button onClick={addInference} disabled={draft.atoms.length === 0}
+            className="text-xs px-2 py-1 bg-amber-900/40 rounded disabled:opacity-40">+ 추론</button>
+        </div>
+
+        {inferences.length > 0 && (
+          infViolations.length === 0
+            ? <div className="text-xs text-emerald-300">✓ 추론 정합 (순환·dangling 없음)</div>
+            : <ul className="text-xs text-red-400 space-y-0.5">
+                {infViolations.map((v, i) => <li key={i}>⚠ {v.detail}</li>)}
+              </ul>
+        )}
+
+        {inferences.map(inf => (
+          <div key={inf.id} className="border-l-2 border-amber-900/50 pl-3 py-1 space-y-1">
+            <div className="flex gap-2 items-center flex-wrap">
+              <div className="flex gap-1 items-center flex-wrap">
+                {inf.inputs.map(inId => (
+                  <span key={inId} className="text-xs bg-neutral-800 rounded px-1.5 py-0.5 text-neutral-200">
+                    {atomLabel(inId)}
+                    <button onClick={() => updateInference(inf.id, { inputs: inf.inputs.filter(x => x !== inId) })}
+                      className="ml-1 text-red-400">✕</button>
+                  </span>
+                ))}
+                <select value="" onChange={e => { if (e.target.value) updateInference(inf.id, { inputs: [...inf.inputs, e.target.value] }) }}
+                  className="text-xs p-0.5 rounded bg-neutral-950 border border-amber-900/40">
+                  <option value="">+ input</option>
+                  {draft.atoms.filter(a => !inf.inputs.includes(a.id) && a.id !== inf.conclusion)
+                    .map(a => <option key={a.id} value={a.id}>{a.slotLabel}</option>)}
+                </select>
+              </div>
+              <select value={inf.gate} onChange={e => updateInference(inf.id, { gate: e.target.value as Inference['gate'] })}
+                className="text-xs p-0.5 rounded bg-neutral-950 border border-amber-900/40">
+                <option value="and">∧ AND</option>
+                <option value="or">∨ OR</option>
+              </select>
+              <span className="text-amber-400 text-xs">→</span>
+              <select value={inf.conclusion} onChange={e => updateInference(inf.id, { conclusion: e.target.value })}
+                className="text-xs p-0.5 rounded bg-neutral-950 border border-amber-900/40 text-amber-200">
+                {draft.atoms.map(a => <option key={a.id} value={a.id}>{a.slotLabel}</option>)}
+              </select>
+              <button onClick={() => deleteInference(inf.id)} className="text-xs text-red-400 ml-auto">삭제</button>
+            </div>
+            <input value={inf.basis} onChange={e => updateInference(inf.id, { basis: e.target.value })}
+              className="w-full p-1 rounded bg-neutral-950 border border-amber-900/40 text-xs"
+              placeholder="basis — 왜 이 input 들이 결론을 강제하나 (작가 메모, 의미 판단은 작가 소유)" />
+          </div>
+        ))}
+        {inferences.length === 0 && (
+          <div className="text-xs text-neutral-500">추론 엣지 없음 — 평평한 사실 더미. <b>+ 추론</b> 으로 의존성을 엮으세요.</div>
+        )}
       </section>
 
       {/* NPCs */}

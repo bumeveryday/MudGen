@@ -12,6 +12,7 @@ import type {
   AuditReport,
   AuditIssue,
   GenerationStepV2,
+  Inference,
   MurdererArcStep,
   PastEvent,
   PartialWitness,
@@ -55,6 +56,7 @@ function normalizeAtomLayer(raw: unknown): Atom['layer'] | undefined {
 function graphToDraft(g: Graph): GraphDraft {
   return {
     atoms: g.atoms,
+    inferences: g.inferences ?? [],
     playerNames: g.playerNames,
     victim: g.victim,
     npcs: g.npcs,
@@ -132,8 +134,23 @@ function normalizeGraphDraft(raw: unknown): GraphDraft | null {
     }
   })
 
+  // inferences — 1차 증분: 보통 비어 옴(작가 수작업). 있으면 slotLabel→id 매핑 + 기본값.
+  const infRaw = Array.isArray(r.inferences) ? (r.inferences as unknown[]) : []
+  const mapToId = (v: unknown) => { const s = String(v ?? ''); return slotLabelToId.get(s) ?? s }
+  const inferences: Inference[] = infRaw.map(x => {
+    const ri = x as Record<string, unknown>
+    return {
+      id: (ri.id as string) || randomId('inf'),
+      conclusion: mapToId(ri.conclusion),
+      inputs: (Array.isArray(ri.inputs) ? (ri.inputs as unknown[]) : []).map(mapToId).filter(Boolean),
+      gate: ri.gate === 'or' ? 'or' : 'and',
+      basis: (ri.basis as string) ?? '',
+    }
+  })
+
   return {
     atoms,
+    inferences,
     playerNames: (r.playerNames as string[]) ?? [],
     victim: (r.victim as GraphDraft['victim']) ?? { name: '', job: '', description: '' },
     npcs: (r.npcs as GraphDraft['npcs']) ?? [],

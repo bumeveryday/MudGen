@@ -89,6 +89,18 @@ export interface PastEvent {
   arcStage: number                 // murdererArc 의 어느 stage 와 결합되는지
 }
 
+// ─── Layer 2.2: 추론 엣지 (F∧F→D) — 2026-06-04 추가 ──────────────
+// atom 사이의 추론 의존성. atom 에 필드 박지 않고 (graph.ts:60 경고) Graph 에 별도 배열로 둠.
+// conclusion/inputs 는 atom.id 를 *느슨하게* 참조 — 미래 typed-node 전환 시 node-id 로 생존.
+// 1차 증분(2026-06-04): 작가 수작업 생성. LLM 2차 패스 제안은 후속 증분.
+export interface Inference {
+  id: string
+  conclusion: string               // atomId — 이 결론이
+  inputs: string[]                 // atomId[] — 이들로부터 도출됨
+  gate: 'and' | 'or'               // and: 전부 필요 / or: 하나면 충분
+  basis: string                    // 왜 이들이 결론을 강제하나 (의미 판단 = 작가 소유)
+}
+
 export interface Graph {
   id: string
   hash: string
@@ -97,6 +109,7 @@ export interface Graph {
   note?: string                    // 작가 메모 (버전 식별용)
 
   atoms: Atom[]
+  inferences?: Inference[]         // 추론 엣지 (F∧F→D, 2026-06-04). 구버전 graph 엔 없음 → 빈 그래프 취급.
 
   playerNames: string[]            // 용의자 (플레이어 캐릭터)
   victim: { name: string; job: string; description: string }
@@ -254,6 +267,8 @@ export interface MetricViolation {
     | 'card-redundant'
     | 'second-read-below-min'
     | 'unlock-chain-too-long'
+    | 'inference-cycle'
+    | 'inference-unreachable'
   severity: 'hard' | 'warning'
   detail: string
   targetIds: string[]              // 관련 atom/card id 리스트
